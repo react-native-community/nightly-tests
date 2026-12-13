@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
   trailingSlash: true,
   poweredByHeader: false,
+  agentRules: false,
   output: 'export',
   basePath,
   assetPrefix: basePath,
@@ -25,6 +26,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     turbopackFileSystemCacheForDev: true,
+    agentUpgrade: false,
     optimizePackageImports: PACKAGES_TO_OPTIMIZE,
   },
 };
