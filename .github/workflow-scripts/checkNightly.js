@@ -26,6 +26,7 @@ async function checkNightly({
   core.setOutput('date', date);
   core.setOutput('version', publishedVersion || 'unavailable');
   core.setOutput('ready', 'false');
+  let publisherFailure;
 
   if (!publishedVersion) {
     const { data } = await github.rest.actions.listWorkflowRuns({
@@ -46,7 +47,7 @@ async function checkNightly({
       return;
     }
     if (run.conclusion !== 'success') {
-      throw new Error(`Nightly publication failed: ${run.html_url}`);
+      publisherFailure = `Nightly publication failed: ${run.html_url}`;
     }
   }
 
@@ -67,7 +68,7 @@ async function checkNightly({
       await sleep(30000);
     }
   }
-  throw new Error(`No published React Native nightly was found for ${date}.`);
+  throw new Error(publisherFailure || `No published React Native nightly was found for ${date}.`);
 }
 
 module.exports = { checkNightly };

@@ -41,7 +41,14 @@ describe('nightly publication coordination', () => {
 
   test('reports a publisher failure', async () => {
     const args = setup({ status: 'completed', conclusion: 'failure', html_url: 'https://github.com/publish/run' });
+    args.queryVersion.mockImplementation(() => '0.90.0-nightly-20261214-843ba9889');
     await expect(checkNightly(args)).rejects.toThrow('https://github.com/publish/run');
+  });
+
+  test('the fallback tests an available package if a post-publish dispatch failed', async () => {
+    const args = setup({ status: 'completed', conclusion: 'failure' });
+    await checkNightly(args);
+    expect(args.core.setOutput).toHaveBeenCalledWith('ready', 'true');
   });
 
   test('reports a publisher that never started by the fallback deadline', async () => {
