@@ -17,8 +17,9 @@ on:
     - cron: '15 6 * * *'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Serialize cron and publication events so they cannot claim the same version.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   check-nightly:
@@ -40,7 +41,34 @@ jobs:
         with:
           script: |
             const {checkNightly} = require('./.github/workflow-scripts/checkNightly.js');
-            await checkNightly({github, core, publishedVersion: process.env.PUBLISHED_NIGHTLY_VERSION});
+            await checkNightly({
+              github,
+              core,
+              publishedVersion: process.env.PUBLISHED_NIGHTLY_VERSION,
+              repository: context.repo,
+              shouldDeduplicate: Number(process.env.GITHUB_RUN_ATTEMPT) === 1 &&
+                ['schedule', 'repository_dispatch'].includes(context.eventName),
+            });
+
+  record-tested-nightly:
+    runs-on: ubuntu-latest
+    needs: [check-nightly, test-libraries]
+    # Record failed attempts too; maintainers can explicitly rerun them.
+    if: |
+      always() && needs.check-nightly.outputs.ready == 'true' &&
+      (needs.test-libraries.result == 'success' || needs.test-libraries.result == 'failure')
+    steps:
+      - name: Record tested version
+        env:
+          NIGHTLY_VERSION: ${{ needs.check-nightly.outputs.version }}
+        run: printf '%s\n' "$NIGHTLY_VERSION" > /tmp/tested-nightly
+      - name: Upload tested version
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-nightly-${{ needs.check-nightly.outputs.version }}
+          path: /tmp/tested-nightly
+          retention-days: 7
+          overwrite: true
 
   notify-discord:
     runs-on: ubuntu-latest

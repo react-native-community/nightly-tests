@@ -13,6 +13,7 @@ Specifically this repo will:
 
 - Start tests when React Native dispatches a `nightly-published` event after publishing to npm, using the exact published version
 - Run a daily fallback check **at 6:15 AM UTC** to detect publication failures; an unfinished publisher defers tests to its publication event
+- Deduplicate automatic cron/publication test runs by exact version; manual dispatches and pushes can rerun tests, including failed attempts
 - Testing the latest `react-native@nightly` build against a list of popular libraries, such as:
   - `react-native-async-storage`
   - `react-native-gesture-handler`

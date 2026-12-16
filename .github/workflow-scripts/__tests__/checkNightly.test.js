@@ -15,8 +15,14 @@ const version = '0.90.0-nightly-20261216-40af4d8b1';
 function setup(run) {
   return {
     github: {
-      rest: { actions: { listWorkflowRuns: mock(async () => ({ data: { workflow_runs: run ? [run] : [] } })) } },
+      rest: {
+        actions: {
+          listWorkflowRuns: mock(async () => ({ data: { workflow_runs: run ? [run] : [] } })),
+          listArtifactsForRepo: mock(async () => ({ data: { artifacts: [] } })),
+        },
+      },
     },
+    repository: { owner: 'react-native-community', repo: 'nightly-tests' },
     core: { setOutput: mock(), info: mock() },
     now: new Date('2026-12-16T00:16:58Z'),
     queryVersion: mock(() => version),
@@ -92,5 +98,70 @@ describe('nightly publication coordination', () => {
     args.publishedVersion = '--registry=https://example.com';
     await expect(checkNightly(args)).rejects.toThrow('Invalid published nightly version');
     expect(args.queryVersion).not.toHaveBeenCalled();
+  });
+
+  test('the cron skips a version already tested by a publication event', async () => {
+    const publication = setup();
+    publication.publishedVersion = version;
+    publication.shouldDeduplicate = true;
+    await checkNightly(publication);
+    expect(publication.core.setOutput).toHaveBeenCalledWith('ready', 'true');
+
+    const cron = setup({ status: 'completed', conclusion: 'success' });
+    cron.shouldDeduplicate = true;
+    cron.github.rest.actions.listArtifactsForRepo.mockResolvedValue({ data: { artifacts: [{ expired: false }] } });
+    await checkNightly(cron);
+    expect(cron.core.setOutput).not.toHaveBeenCalledWith('ready', 'true');
+    expect(cron.github.rest.actions.listArtifactsForRepo).toHaveBeenCalledWith({
+      owner: 'react-native-community',
+      repo: 'nightly-tests',
+      name: `tested-nightly-${version}`,
+      per_page: 1,
+    });
+  });
+
+  test('a delayed publication event skips a version already tested by the cron', async () => {
+    const args = setup();
+    args.publishedVersion = version;
+    args.shouldDeduplicate = true;
+    args.github.rest.actions.listArtifactsForRepo.mockResolvedValue({ data: { artifacts: [{ expired: false }] } });
+    await checkNightly(args);
+    expect(args.core.setOutput).not.toHaveBeenCalledWith('ready', 'true');
+  });
+
+  test('the cron still runs tests if the publication event did not run them', async () => {
+    const args = setup({ status: 'completed', conclusion: 'success' });
+    args.shouldDeduplicate = true;
+    await checkNightly(args);
+    expect(args.core.setOutput).toHaveBeenCalledWith('ready', 'true');
+  });
+
+  test('a different nightly version gets its own test attempt', async () => {
+    const args = setup();
+    args.publishedVersion = '0.90.0-nightly-20261216-111111111';
+    args.queryVersion.mockReturnValue(args.publishedVersion);
+    args.shouldDeduplicate = true;
+    await checkNightly(args);
+    expect(args.github.rest.actions.listArtifactsForRepo.mock.calls[0][0].name).toBe(
+      'tested-nightly-0.90.0-nightly-20261216-111111111'
+    );
+    expect(args.core.setOutput).toHaveBeenCalledWith('ready', 'true');
+  });
+
+  test('manual reruns bypass the automatic deduplication marker', async () => {
+    const args = setup({ status: 'completed', conclusion: 'success' });
+    args.github.rest.actions.listArtifactsForRepo.mockResolvedValue({ data: { artifacts: [{ expired: false }] } });
+    await checkNightly(args);
+    expect(args.github.rest.actions.listArtifactsForRepo).not.toHaveBeenCalled();
+    expect(args.core.setOutput).toHaveBeenCalledWith('ready', 'true');
+  });
+
+  test('an expired marker does not suppress tests', async () => {
+    const args = setup();
+    args.publishedVersion = version;
+    args.shouldDeduplicate = true;
+    args.github.rest.actions.listArtifactsForRepo.mockResolvedValue({ data: { artifacts: [{ expired: true }] } });
+    await checkNightly(args);
+    expect(args.core.setOutput).toHaveBeenCalledWith('ready', 'true');
   });
 });

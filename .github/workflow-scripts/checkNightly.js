@@ -13,6 +13,8 @@ async function checkNightly({
   github,
   core,
   publishedVersion,
+  repository,
+  shouldDeduplicate = false,
   now = new Date(),
   queryVersion = version =>
     execFileSync('npm', ['view', `react-native@${version}`, 'version'], { encoding: 'utf8', timeout: 60000 }).trim(),
@@ -53,16 +55,29 @@ async function checkNightly({
 
   // npm may take a few minutes to expose a successful publication.
   for (let attempt = 0; attempt < 6; attempt++) {
+    let version;
     try {
-      const version = queryVersion(publishedVersion || 'nightly');
+      version = queryVersion(publishedVersion || 'nightly');
       core.setOutput('version', version);
-      if (publishedVersion ? version === publishedVersion : version.includes(`-nightly-${date}-`)) {
-        core.setOutput('ready', 'true');
-        core.info(`Nightly is available: ${version}`);
-        return;
-      }
     } catch (error) {
       core.info(`Registry query failed: ${error.message}`);
+    }
+    if (version && (publishedVersion ? version === publishedVersion : version.includes(`-nightly-${date}-`))) {
+      if (shouldDeduplicate) {
+        const { data } = await github.rest.actions.listArtifactsForRepo({
+          owner: repository.owner,
+          repo: repository.repo,
+          name: `tested-nightly-${version}`,
+          per_page: 1,
+        });
+        if (data.artifacts.some(artifact => !artifact.expired)) {
+          core.info(`Nightly was already tested: ${version}. Skipping this automatic test run.`);
+          return;
+        }
+      }
+      core.setOutput('ready', 'true');
+      core.info(`Nightly is available: ${version}`);
+      return;
     }
     if (attempt < 5) {
       await sleep(30000);
