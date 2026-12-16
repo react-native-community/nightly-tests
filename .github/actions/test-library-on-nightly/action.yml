@@ -58,6 +58,7 @@ runs:
         retry_wait_seconds: 15
         shell: bash
         command: |
+          set -euo pipefail
           cd /tmp/RNApp
           if [ -n "${{ inputs.setup-script }}" ]; then
             node $GITHUB_WORKSPACE/${{ inputs.setup-script }}
@@ -85,9 +86,15 @@ runs:
         retry_wait_seconds: 30
         shell: bash
         command: |
+          set -euo pipefail
           cd /tmp/RNApp/ios
           bundle install
-          RCT_USE_RN_DEP=1 RCT_USE_PREBUILT_RNCORE=1 bundle exec pod install
+          # Initialize the CDN explicitly, including after a partial setup.
+          if [ ! -f "$HOME/.cocoapods/repos/trunk/.url" ]; then
+            bundle exec pod repo remove trunk || true
+            bundle exec pod repo add-cdn trunk https://cdn.cocoapods.org/
+          fi
+          RCT_USE_RN_DEP=1 RCT_USE_PREBUILT_RNCORE=1 bundle exec pod install --repo-update
           xcodebuild build \
             -workspace RNApp.xcworkspace \
             -scheme RNApp \
@@ -98,7 +105,6 @@ runs:
           bundle exec pod deintegrate
           rm -rf Pods Podfile.lock build
           rm -rf ~/Library/Developer/Xcode/DerivedData/* || true
-          bundle exec pod repo update
 
     # Android
     - name: Setup Java for Android
@@ -116,10 +122,21 @@ runs:
         retry_wait_seconds: 30
         shell: bash
         command: |
+          set -euo pipefail
           cd /tmp/RNApp/android
-          ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a
+          ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a --refresh-dependencies
         on_retry_command: |
           echo "Cleaning up for Android retry..."
           cd /tmp/RNApp/android
           ./gradlew clean || true
           rm -rf build app/build .gradle || true
+          # Gradle cannot repair an interrupted NDK install on its own.
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$SDK_ROOT" ]; then
+            for ndk_directory in "$SDK_ROOT"/ndk/*; do
+              if [ -d "$ndk_directory" ] && [ ! -f "$ndk_directory/source.properties" ]; then
+                echo "Removing incomplete NDK installation: $ndk_directory"
+                rm -rf -- "$ndk_directory"
+              fi
+            done
+          fi
