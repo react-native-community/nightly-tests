@@ -1,6 +1,9 @@
 name: test-library-on-nightly
 description: Tests a library on a nightly
 inputs:
+  react-native-version:
+    description: The exact React Native nightly version to test
+    required: true
   library-npm-package:
     description: The library npm package to add
     required: true
@@ -27,9 +30,11 @@ runs:
 
     - name: Create new app
       shell: bash
+      env:
+        REACT_NATIVE_VERSION: ${{ inputs.react-native-version }}
       run: |
         cd /tmp
-        npx @react-native-community/cli init RNApp --skip-install --version nightly
+        npx @react-native-community/cli init RNApp --skip-install --version "$REACT_NATIVE_VERSION"
 
     - name: Apply patch if specified
       if: ${{ inputs.patch-file != '' }}

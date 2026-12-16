@@ -1,4 +1,4 @@
-# This jobs runs every day 2 hours after the nightly job for React Native so we can verify how the nightly is behaving.
+# Publication events start tests; the daily schedule catches publication failures.
 name: Check Nightlies
 
 on:
@@ -10,9 +10,11 @@ on:
       - '.github/workflows/deploy-website.yml'
       - '.github/workflows/pr-check-new-entries.yml'
   workflow_dispatch:
-  # nightly build @ 4:15 AM UTC
+  repository_dispatch:
+    types: [nightly-published]
+  # Check for publication failures @ 6:15 AM UTC
   schedule:
-    - cron: '15 4 * * *'
+    - cron: '15 6 * * *'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -26,27 +28,19 @@ jobs:
       checkOutcome: ${{ steps.check-nightly.outcome }}
       date: ${{ steps.check-nightly.outputs.date }}
       version: ${{ steps.check-nightly.outputs.version }}
+      ready: ${{ steps.check-nightly.outputs.ready }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Check nightly
         id: check-nightly
-        run: |
-          TODAY=$(date -u "+%Y%m%d")
-          echo "date=$TODAY" >> "$GITHUB_OUTPUT"
-          echo "Checking nightly for $TODAY"
-          if ! NIGHTLY_VERSION="$(npm view react-native@nightly version)"; then
-            echo "version=unavailable" >> "$GITHUB_OUTPUT"
-            echo 'Unable to query the current nightly version.'
-            exit 1
-          fi
-          echo "version=$NIGHTLY_VERSION" >> "$GITHUB_OUTPUT"
-          if [[ "$NIGHTLY_VERSION" != *"nightly-$TODAY-"* ]]; then
-            echo "Nightly job failed. Latest nightly is $NIGHTLY_VERSION."
-            exit 1
-          else
-            echo "Nightly Worked, All Good! ($NIGHTLY_VERSION)"
-          fi
+        uses: actions/github-script@v9
+        env:
+          PUBLISHED_NIGHTLY_VERSION: ${{ github.event.client_payload.version }}
+        with:
+          script: |
+            const {checkNightly} = require('./.github/workflow-scripts/checkNightly.js');
+            await checkNightly({github, core, publishedVersion: process.env.PUBLISHED_NIGHTLY_VERSION});
 
   notify-discord:
     runs-on: ubuntu-latest
@@ -76,6 +70,9 @@ jobs:
   test-libraries:
     uses: ./.github/workflows/test-libraries-on-nightlies.yml
     needs: check-nightly
+    if: needs.check-nightly.outputs.ready == 'true'
+    with:
+      nightly-version: ${{ needs.check-nightly.outputs.version }}
     permissions:
       actions: read
       contents: read

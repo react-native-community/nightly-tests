@@ -11,7 +11,8 @@ This repository contains GitHub Actions workflows that automatically test **popu
 
 Specifically this repo will:
 
-- Run a daily job **every night at 4:15 AM UTC** via GitHub Actions scheduled workflows
+- Start tests when React Native dispatches a `nightly-published` event after publishing to npm, using the exact published version
+- Run a daily fallback check **at 6:15 AM UTC** to detect publication failures; an unfinished publisher defers tests to its publication event
 - Testing the latest `react-native@nightly` build against a list of popular libraries, such as:
   - `react-native-async-storage`
   - `react-native-gesture-handler`

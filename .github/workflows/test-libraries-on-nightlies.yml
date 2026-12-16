@@ -2,6 +2,10 @@ name: Test Libraries on Nightlies
 
 on:
   workflow_call:
+    inputs:
+      nightly-version:
+        type: string
+        required: true
     secrets:
       discord_webhook_url:
         required: true
@@ -56,6 +60,7 @@ jobs:
         with:
           library-npm-package: ${{ fromJSON(needs.runner-setup.outputs.library-data)[matrix.library].installCommand }}
           platform: ${{ matrix.platform }}
+          react-native-version: ${{ inputs.nightly-version }}
           patch-file: ${{ fromJSON(needs.runner-setup.outputs.library-data)[matrix.library].patchFile || '' }}
           setup-script: ${{ fromJSON(needs.runner-setup.outputs.library-data)[matrix.library].setupScript || '' }}
       - name: Save outcome
