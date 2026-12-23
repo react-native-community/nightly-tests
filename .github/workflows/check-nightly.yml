@@ -10,6 +10,11 @@ on:
       - '.github/workflows/deploy-website.yml'
       - '.github/workflows/pr-check-new-entries.yml'
   workflow_dispatch:
+    inputs:
+      notification-test-only:
+        description: Send a labelled Discord test message without running library builds
+        type: boolean
+        default: false
   repository_dispatch:
     types: [nightly-published]
   # Check for publication failures @ 6:15 AM UTC
@@ -22,9 +27,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test-discord-notification:
+    if: github.repository == 'react-native-community/nightly-tests' && github.event_name == 'workflow_dispatch' && inputs.notification-test-only
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install runtime dependencies
+        run: bun install --frozen-lockfile --production
+      - name: Send Discord test notification
+        uses: actions/github-script@v9
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.NIGHTLY_DISCORD_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const {sendMessageToDiscord} = require('./.github/workflow-scripts/notifyDiscord.js');
+            const webhook = new URL(process.env.DISCORD_WEBHOOK_URL);
+            webhook.searchParams.set('wait', 'true');
+            await sendMessageToDiscord(webhook.toString(), {
+              content: `🧪 **React Native Nightly Notification Test**\n\nThis is a manual Discord delivery check. Library test results are reported separately.\nWorkflow run: ${process.env.RUN_URL}`,
+            });
+
   check-nightly:
     runs-on: ubuntu-latest
-    if: github.repository == 'react-native-community/nightly-tests'
+    if: github.repository == 'react-native-community/nightly-tests' && !inputs.notification-test-only
     outputs:
       checkOutcome: ${{ steps.check-nightly.outcome }}
       date: ${{ steps.check-nightly.outputs.date }}
