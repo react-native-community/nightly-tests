@@ -24,7 +24,9 @@ jobs:
   runner-setup:
     runs-on: ubuntu-latest
     outputs:
-      runners: '{"ios":"macos-latest", "android": "ubuntu-latest"}'
+      # The ARM64 hosted pool has cancelled jobs before acquiring a runner.
+      # The standard Intel image includes the pinned Xcode 26.3 toolchain.
+      runners: '{"ios":"macos-26-intel", "android": "ubuntu-latest"}'
       libraries: ${{ steps.read-libraries.outputs.libraries }}
       library-data: ${{ steps.read-libraries.outputs.library-data }}
     steps:
