@@ -18,7 +18,7 @@ function readOutcomes() {
   const outcomes = [];
   fs.readdirSync(baseDir).forEach(file => {
     const fullPath = path.join(baseDir, file);
-    if (fullPath.endsWith('outcome') && fs.statSync(fullPath).isDirectory) {
+    if (fullPath.endsWith('outcome') && fs.statSync(fullPath).isDirectory()) {
       fs.readdirSync(fullPath).forEach(subFile => {
         const subFullPath = path.join(fullPath, subFile);
         if (subFullPath.endsWith('outcome')) {
@@ -157,12 +157,13 @@ async function collectResults(discordWebHook, jobUrls) {
       await sendMessageToDiscord(discordWebHook, comparisonMessage);
     }
 
-    console.log('✅ All tests passed!');
+    console.log('✅ Results stored in Firebase');
   } catch (error) {
     console.error('Error in collectResults:', error);
-    // If Firebase fails but there are no test failures, don't fail the workflow
-    console.log('⚠️ Firebase operations failed, but all tests passed');
+    console.log('⚠️ Firebase operations failed; returning the library test results');
   }
+
+  return { outcomes, failures };
 }
 
 module.exports = {

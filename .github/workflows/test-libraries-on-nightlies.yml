@@ -24,7 +24,9 @@ jobs:
   runner-setup:
     runs-on: ubuntu-latest
     outputs:
-      runners: '{"ios":"macos-latest", "android": "ubuntu-latest"}'
+      # The ARM64 hosted pool has cancelled jobs before acquiring a runner.
+      # The standard Intel image includes the pinned Xcode 26.3 toolchain.
+      runners: '{"ios":"macos-26-intel", "android": "ubuntu-latest"}'
       libraries: ${{ steps.read-libraries.outputs.libraries }}
       library-data: ${{ steps.read-libraries.outputs.library-data }}
     steps:
@@ -44,6 +46,7 @@ jobs:
     runs-on: ${{ fromJSON(needs.runner-setup.outputs.runners)[matrix.platform] }}
     continue-on-error: true
     strategy:
+      fail-fast: false
       matrix:
         library: ${{ fromJSON(needs.runner-setup.outputs.libraries) }}
         platform: [ios, android]
@@ -78,6 +81,7 @@ jobs:
           path: /tmp/${{ steps.save-outcome.outputs.lib_folder }}-${{ matrix.platform }}-outcome
 
   collect-results:
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -113,14 +117,21 @@ jobs:
             const failedJobUrls = Object.fromEntries(
               jobs.flatMap(job => {
                 const failedStep = job.steps?.find(step => step.conclusion === 'failure');
-                if (!failedStep) {
+                if (!failedStep && job.conclusion !== 'failure') {
                   return [];
                 }
                 return [[
                   job.name,
-                  `${process.env.GITHUB_SERVER_URL}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}/job/${job.id}#step:${failedStep.number}:1`,
+                  failedStep
+                    ? `${process.env.GITHUB_SERVER_URL}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}/job/${job.id}#step:${failedStep.number}:1`
+                    : job.html_url,
                 ]];
               })
             );
             const {collectResults} = require('./.github/workflow-scripts/collectNightlyOutcomes.js');
-            await collectResults('${{secrets.discord_webhook_url}}', failedJobUrls);
+            const {outcomes, failures} = await collectResults('${{secrets.discord_webhook_url}}', failedJobUrls);
+            const libraryJobs = jobs.filter(job => /\[(ios|android)\]/.test(job.name));
+            const failedJobs = libraryJobs.filter(job => job.conclusion !== 'success');
+            if (failures.length > 0 || failedJobs.length > 0 || outcomes.length !== libraryJobs.length) {
+              core.setFailed(`${failedJobs.length} library jobs did not succeed; collected ${outcomes.length}/${libraryJobs.length} outcomes.`);
+            }
