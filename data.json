@@ -1308,7 +1308,7 @@
   },
   {
     "library": "react-native-image-picker",
-    "installCommand": "react-native-image-picker",
+    "installCommand": "react-native-image-picker@^8.3.1",
     "repositoryURLs": {
       "react-native-image-picker": "https://github.com/react-native-image-picker/react-native-image-picker"
     },
